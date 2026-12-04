@@ -65,6 +65,7 @@ from src.common.service_auth import (
     get_trusted_key_registry,
     verify_dual_mode_auth,
 )
+from src.services.pqc_router import router as pqc_router
 
 
 # -------------------------------------------------------------------------
@@ -79,6 +80,8 @@ app = FastAPI(
     ),
     version="1.0.0",
 )
+
+app.include_router(pqc_router)
 
 security = HTTPBearer(auto_error=False)
 
