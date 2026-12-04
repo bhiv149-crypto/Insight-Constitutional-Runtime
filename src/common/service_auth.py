@@ -485,7 +485,11 @@ def verify_signed_request(
             )
 
         # In dynamic/staging mode, register the presented key with CLASSICAL / ECDSA-P256 default
-        algorithm = "ECDSA-P256" if trust_level == "CLASSICAL" else "HYBRID-ECDSA-MLDSA" if trust_level == "HYBRID" else "ML-DSA-44"
+        requested_alg = h.get("x-algorithm", "").strip()
+        if requested_alg:
+            algorithm = requested_alg
+        else:
+            algorithm = "ECDSA-P256" if trust_level == "CLASSICAL" else "HYBRID-ECDSA-MLDSA" if trust_level == "HYBRID" else "ML-DSA-44"
         registry.register_key(
             TrustedKeyRecord(
                 service_id=service_id,
