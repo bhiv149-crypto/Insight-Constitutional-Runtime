@@ -34,9 +34,11 @@
 **Discovered Existing Integration (Read-Only Inspection of `Team-side/bhiv-QCG` & `Team-side/bhiv-VAJRA_Blockchain`):**
 - **Route:** `QCG -> ICR (/api/v1/pqc/*) -> QCG (VajraClient / TANTRAIntegrationHarness) -> VAJRA`
 - **QCG Client:** `bhiv-QCG/vajra_client.py::VajraClient.record_provenance()` posts to `https://vajra.blackholeinfiverse.com/api/vajra/provenance/retrieval` with `Authorization: Bearer <VAJRA_TANTRA_SECRET>`.
-- **QCG Contract:** `bhiv-QCG/execution_contract.py::ComputationExecutionContract` (`producer_type`, `payload`, `confidence`, `trace_id`, `contract_version="2.0.0"`, `execution_constraints`, `payload_hash`, `execution_classification`, `execution_path`, `producer_id`, `producer_signature`, `contract_signature`).
-- **VAJRA Governance Schema:** `bhiv-VAJRA_Blockchain/contracts/schemas.py::AuditEmitRequest` (`event_type`, `actor`, `action`, `resource`, `status`, `metadata: Dict[str, Any]`, `payload: Optional[Dict[str, Any]]`) enforces **`extra="forbid"`**.
-- **Compatibility Mapping:** `VAJRAPQCEvidenceEnvelope.to_vajra_audit_metadata()` places all PQC fields (`envelope_id`, `schema_version`, `trace_id`, `execution_domain`, `canonical_digest`, `previous_evidence_hash`, `chain_hash`, `merkle_root`, `algorithm_id`, `profile_id`, `profile_version`, `classification`, `public_key_id`, `signature_type`, `signing_timestamp`, `verification_outcome`, `migration_metadata`) cleanly inside `AuditEmitRequest.metadata` (or `ComputationExecutionContract.execution_constraints`) without mutating canonical schemas.
+- **Actual VAJRA Route Handler & Schema:** `bhiv-VAJRA_Blockchain/core/relay-chain/api/masterdb_handlers.go::handleVajraMasterDBRetrievalProvenance` accepts `RetrievalProvenanceRequest`, which **REQUIRES** 4 top-level fields (`trace_id`, `actor_id`, `capability_id`, `dataset_id`) plus optional `content_digest`, `workflow_id`, `retrieval_outcome`, and `metadata` (`map[string]interface{}`). Duplicate `trace_id` returns HTTP 409; missing required fields return HTTP 400 `MISSING_REQUIRED_FIELDS`.
+- **QCG Caller Gap Found:** `bhiv-QCG/integration_harness.py::_anchor_vajra()` currently omits `actor_id`, `capability_id`, and `dataset_id` when calling `record_provenance()`.
+- **ICR Compatibility Mapping:**
+  - `VAJRAPQCEvidenceEnvelope.to_vajra_retrieval_provenance_payload(actor_id, capability_id, dataset_id, workflow_id)` produces the exact `RetrievalProvenanceRequest` JSON for `VajraClient.record_provenance()`.
+  - `VAJRAPQCEvidenceEnvelope.to_vajra_audit_metadata()` places all PQC fields inside `metadata` (also compatible with `bhiv-VAJRA_Blockchain/contracts/schemas.py::AuditEmitRequest.metadata` which enforces `extra="forbid"`).
 
 ---
 

@@ -243,10 +243,10 @@ def verify_cryptographic_signature(
             pub_ml.verify(s2, signed_data)
             return True
 
-        # 6. Simulated Dilithium (Testing Compatibility with QCG mock)
+        # 6. Simulated Dilithium (explicitly rejected — fail closed)
         if "SIMULATED" in alg_upper or "DILITHIUM" in alg_upper:
-            # QCG's simulation model checks len(sig) == 32
-            return len(signature_bytes) == 32 and isinstance(signature_bytes, bytes)
+            logger.warning("Rejected simulated/non-standard algorithm '%s' (fail closed)", algorithm)
+            return False
 
         logger.warning(f"Unsupported signing algorithm requested: {algorithm}")
         return False

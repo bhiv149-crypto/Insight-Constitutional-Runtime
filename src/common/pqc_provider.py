@@ -31,6 +31,7 @@ import cryptography
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, mldsa, mlkem
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from src.common.pqc_profiles import (
     CryptoClassification,
@@ -46,6 +47,7 @@ logger = logging.getLogger("icr.security.pqc_provider")
 
 HYBRID_DOMAIN_SEPARATOR = b"BHIV-HYBRID-ECDSA-P256-ML-DSA-65-v1.0.0|"
 KEM_CONFIRM_PREFIX = b"BHIV-KEM-KEY-CONFIRM-v1|"
+KEM_CONFIRM_HKDF_INFO = b"BHIV-KEM-CONFIRMATION-KEY-v1"
 
 
 class PQCProviderError(Exception):
@@ -227,6 +229,8 @@ class _KEMSessionEntry:
     secret_bytes: bytes
     owner_service_id: str
     expires_at: float
+    ciphertext_sha256: str = ""
+    failed_confirm_attempts: int = 0
 
 
 class PQCProviderProtocol(Protocol):
@@ -245,11 +249,19 @@ class PQCProvider:
     PROVIDER_ID = "icr.pqc.pyca_cryptography"
     PROVIDER_VERSION = "1.0.0"
 
-    def __init__(self, session_ttl_seconds: int = 900, max_sessions: int = 10000) -> None:
+    def __init__(
+        self,
+        session_ttl_seconds: int = 900,
+        max_sessions: int = 10000,
+        max_keys: int = 10000,
+        max_confirm_attempts: int = 5,
+    ) -> None:
         self._keys: Dict[str, _ServerKeyEntry] = {}
         self._kem_sessions: Dict[str, _KEMSessionEntry] = {}
         self._session_ttl_seconds = session_ttl_seconds
         self._max_sessions = max_sessions
+        self._max_keys = max_keys
+        self._max_confirm_attempts = max_confirm_attempts
         self._operational = True
 
     def _purge_expired_sessions(self) -> None:
@@ -258,7 +270,14 @@ class PQCProvider:
         for sid in expired:
             self._kem_sessions.pop(sid, None)
 
-    def _store_kem_session(self, session_id: str, secret: bytes, owner_service_id: str) -> float:
+    def _store_kem_session(
+        self,
+        session_id: str,
+        secret: bytes,
+        owner_service_id: str,
+        *,
+        ciphertext_sha256: str = "",
+    ) -> float:
         self._purge_expired_sessions()
         if len(self._kem_sessions) >= self._max_sessions:
             oldest = min(self._kem_sessions.items(), key=lambda item: item[1].expires_at)[0]
@@ -268,6 +287,7 @@ class PQCProvider:
             secret_bytes=secret,
             owner_service_id=owner_service_id,
             expires_at=expires_at,
+            ciphertext_sha256=ciphertext_sha256,
         )
         return expires_at
 
@@ -382,6 +402,11 @@ class PQCProvider:
         else:
             raise PQCProviderError(f"Keygen not implemented for '{profile.profile_id}'", code="UNSUPPORTED_PROFILE")
 
+        if len(self._keys) >= self._max_keys:
+            raise PQCProviderError(
+                f"Server key store capacity ({self._max_keys}) reached",
+                code="KEY_CAPACITY_EXCEEDED",
+            )
         key_id = _compute_key_id(pub_bytes)
         meta = PublicKeyMetadata(
             key_id=key_id,
@@ -461,6 +486,9 @@ class PQCProvider:
         elif recipient_public_key_b64 is not None:
             pub_bytes = _b64_decode(recipient_public_key_b64, "recipient_public_key_b64")
             recipient_key_id = _compute_key_id(pub_bytes)
+            existing = self._keys.get(recipient_key_id)
+            if existing is not None and existing.metadata.status != "ACTIVE":
+                raise PQCProviderError(f"Recipient key '{recipient_key_id}' is {existing.metadata.status}", code="KEY_REVOKED")
         else:
             raise PQCProviderError("Either recipient_key_id or recipient_public_key_b64 is required", code="MALFORMED_INPUT")
 
@@ -477,7 +505,10 @@ class PQCProvider:
             raise PQCProviderError(f"ML-KEM-768 encapsulation failed: {exc}", code="KEM_ERROR") from exc
 
         session_id = f"kem-{uuid.uuid4().hex[:16]}"
-        expires_at = self._store_kem_session(session_id, shared_secret, caller_service_id)
+        ct_sha256 = hashlib.sha256(ciphertext).hexdigest()
+        expires_at = self._store_kem_session(
+            session_id, shared_secret, caller_service_id, ciphertext_sha256=ct_sha256
+        )
 
         return KEMEncapsulationResult(
             session_id=session_id,
@@ -537,7 +568,10 @@ class PQCProvider:
             raise PQCProviderError(f"ML-KEM-768 decapsulation failed: {exc}", code="INVALID_CIPHERTEXT") from exc
 
         session_id = f"kem-decap-{uuid.uuid4().hex[:16]}"
-        expires_at = self._store_kem_session(session_id, shared_secret, caller_service_id)
+        ct_sha256 = hashlib.sha256(ciphertext).hexdigest()
+        expires_at = self._store_kem_session(
+            session_id, shared_secret, caller_service_id, ciphertext_sha256=ct_sha256
+        )
 
         return KEMDecapsulationResult(
             session_id=session_id,
@@ -561,8 +595,9 @@ class PQCProvider:
         trace_id: Optional[str] = None,
     ) -> KEMKeyConfirmationResult:
         """
-        Separate, context-bound HMAC-SHA256 key-confirmation primitive.
-        Never leaks the raw shared secret.
+        Separate, context- and ciphertext-bound key-confirmation primitive using
+        HKDF-SHA256 key derivation + HMAC-SHA256 (NIST SP 800-227 key separation).
+        Never leaks the raw shared secret; invalidates session after repeated failures.
         """
         self._purge_expired_sessions()
         entry = self._kem_sessions.get(session_id)
@@ -576,14 +611,22 @@ class PQCProvider:
         if not context or not context.strip():
             raise PQCProviderError("Non-empty context is required for key confirmation", code="MALFORMED_INPUT")
 
-        mac_hex = hmac.new(
-            entry.secret_bytes,
-            KEM_CONFIRM_PREFIX + context.strip().encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
+        kdf = HKDF(
+            algorithm=hashes.SHA256(),
+            length=32,
+            salt=entry.ciphertext_sha256.encode("ascii") if entry.ciphertext_sha256 else None,
+            info=KEM_CONFIRM_HKDF_INFO,
+        )
+        confirm_key = kdf.derive(entry.secret_bytes)
+        mac_input = KEM_CONFIRM_PREFIX + entry.ciphertext_sha256.encode("ascii") + b"|" + context.strip().encode("utf-8")
+        mac_hex = hmac.new(confirm_key, mac_input, hashlib.sha256).hexdigest()
 
         if expected_mac_hex is not None:
             confirmed = hmac.compare_digest(mac_hex, expected_mac_hex.strip().lower())
+            if not confirmed:
+                entry.failed_confirm_attempts += 1
+                if entry.failed_confirm_attempts >= self._max_confirm_attempts:
+                    self._kem_sessions.pop(session_id, None)
             returned_mac = None
         else:
             confirmed = True
@@ -703,6 +746,13 @@ class PQCProvider:
 
         if public_key_b64 is not None:
             pub_bytes = _b64_decode(public_key_b64, "public_key_b64")
+            if key_id is not None:
+                registered = self._keys.get(key_id)
+                if registered is not None and registered.public_bytes != pub_bytes:
+                    raise PQCProviderError(
+                        f"Provided key_id '{key_id}' does not match registered public key",
+                        code="KEY_MISMATCH",
+                    )
             resolved_key_id = key_id or _compute_key_id(pub_bytes)
         elif key_id is not None:
             entry = self._keys.get(key_id)
@@ -768,9 +818,9 @@ class PQCProvider:
         except InvalidSignature:
             verified = False
             reason = "Cryptographic signature verification failed (invalid signature or altered payload/key)"
-        except Exception as exc:
+        except Exception:
             verified = False
-            reason = f"Cryptographic verification rejected: {type(exc).__name__}: {exc}"
+            reason = "Cryptographic verification rejected (malformed key, signature, or encoding)"
 
         return PQCVerificationResult(
             verified=verified,
