@@ -110,6 +110,36 @@ class VAJRAPQCEvidenceEnvelope:
             "migration_metadata": self.migration_metadata,
         }
 
+    def to_vajra_retrieval_provenance_payload(
+        self,
+        *,
+        actor_id: str,
+        capability_id: str,
+        dataset_id: str,
+        workflow_id: Optional[str] = None,
+        access_grant_ref: Optional[str] = None,
+        retrieval_outcome: str = "SUCCESS",
+    ) -> Dict[str, Any]:
+        """
+        Format envelope for QCG's `VajraClient.record_provenance()` -> VAJRA's
+        `POST /api/vajra/provenance/retrieval` (`RetrievalProvenanceRequest` in
+        `bhiv-VAJRA_Blockchain/core/relay-chain/api/masterdb_handlers.go`).
+        """
+        payload: Dict[str, Any] = {
+            "trace_id": self.trace_id,
+            "actor_id": actor_id,
+            "capability_id": capability_id,
+            "dataset_id": dataset_id,
+            "content_digest": self.canonical_digest,
+            "retrieval_outcome": retrieval_outcome,
+            "metadata": self.to_vajra_audit_metadata(),
+        }
+        if workflow_id is not None:
+            payload["workflow_id"] = workflow_id
+        if access_grant_ref is not None:
+            payload["access_grant_ref"] = access_grant_ref
+        return payload
+
 
 class VAJRAPQCEvidenceAdapter:
     """

@@ -335,6 +335,17 @@ def test_a04_a05_vajra_continuity_historical_ecdsa_and_tamper_detection(provider
     assert audit_meta["profile_id"] == "PQC-ML-DSA-65"
     assert "private" not in json.dumps(audit_meta).lower()
 
+    # RetrievalProvenanceRequest compatibility (POST /api/vajra/provenance/retrieval)
+    ret_req = env2.to_vajra_retrieval_provenance_payload(
+        actor_id="qcg.platform.gateway.v1",
+        capability_id="pqc_sign",
+        dataset_id="qcg_workload_evidence",
+        workflow_id="wf-001",
+    )
+    for req_field in ("trace_id", "actor_id", "capability_id", "dataset_id", "content_digest", "metadata"):
+        assert req_field in ret_req and ret_req[req_field]
+    assert ret_req["metadata"]["algorithm_id"] == "ML-DSA-65"
+
     ok1, r1, _ = adapter.verify_envelope(env1, expected_previous_hash=GENESIS_HASH)
     ok2, r2, _ = adapter.verify_envelope(env2, expected_previous_hash=env1.chain_hash)
     assert ok1 is True and r1 == "VERIFIED"
@@ -354,6 +365,26 @@ def test_a04_a05_vajra_continuity_historical_ecdsa_and_tamper_detection(provider
     tampered_sig_env = VAJRAPQCEvidenceEnvelope(**{**env1.to_dict(), "signature_b64": bad_sig_b64})
     ok_ts, _, _ = adapter.verify_envelope(tampered_sig_env)
     assert ok_ts is False
+
+
+def test_kat_nist_fips_180_4_sha256_and_rfc_4231_hmac():
+    """
+    Known-Answer Tests (KAT) for deterministic primitives used in evidence
+    canonicalization and KEM key confirmation:
+      - NIST FIPS 180-4 SHA-256 ('abc')
+      - RFC 4231 Test Case 2 HMAC-SHA256 ('Jefe' / 'what do ya want for nothing?')
+    Note: cryptography==49.0.0 does not expose deterministic seed hooks for
+    ML-KEM-768 or ML-DSA-65; those are validated via FIPS 203/204 parameter sizes
+    and cross-module verification in test_a01_* and test_a02_*.
+    """
+    import hmac as _hmac
+
+    assert (
+        hashlib.sha256(b"abc").hexdigest()
+        == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    )
+    mac = _hmac.new(b"Jefe", b"what do ya want for nothing?", hashlib.sha256).hexdigest()
+    assert mac == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
 
 
 # ---------------------------------------------------------------------------
