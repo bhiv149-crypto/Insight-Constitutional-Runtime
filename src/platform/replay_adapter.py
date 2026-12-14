@@ -21,7 +21,7 @@ class PlatformReplayAdapter:
     It queries the canonical replay authority exposed by QCG.
     """
 
-    DEFAULT_BASE_URL = "https://bhiv-qcg.onrender.com"
+    DEFAULT_BASE_URL = "https://qsutra.blackholeinfiverse.com"
 
     def __init__(self, base_url=None, timeout=10):
         self.base_url = (
@@ -44,7 +44,7 @@ class PlatformReplayAdapter:
         if not trace_id:
             raise ValueError("trace_id is required")
 
-        url = f"{self.base_url}/qcg/replay/lineage/{trace_id}"
+        url = f"{self.base_url}/replay/lineage/{trace_id}"
 
         response = requests.get(
             url,

@@ -4,7 +4,7 @@ import warnings
 
 logger = logging.getLogger("insight.config.platform_config")
 
-PLATFORM_BASE_URL = os.getenv("PLATFORM_BASE_URL", "https://bhiv-qcg.onrender.com")
+PLATFORM_BASE_URL = os.getenv("PLATFORM_BASE_URL", "https://qsutra.blackholeinfiverse.com")
 
 PLATFORM_REGISTRY = f"{PLATFORM_BASE_URL}/registry/platform"
 CAPABILITY_REGISTRY = f"{PLATFORM_BASE_URL}/registry/capabilities"

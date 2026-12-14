@@ -12,14 +12,14 @@ from src.platform.imports import create_trust_provider
 
 # Discovery — Live BHIV Platform Runtime
 DISCOVERY_URLS = [
-    "https://bhiv-qcg.onrender.com/registry",
+    "https://qsutra.blackholeinfiverse.com/registry",
 ]
 
 DISCOVERY_PORT_BASE = 9010
 DISCOVERY_NODE_COUNT = 3
 
 # Registry
-REGISTRY_HOST = "bhiv-qcg.onrender.com"
+REGISTRY_HOST = "qsutra.blackholeinfiverse.com"
 REGISTRY_PORT = 443
 
 # Replay

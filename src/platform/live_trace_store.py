@@ -5,7 +5,7 @@ class LiveTraceStore:
     """
     Live TraceStore client that connects to the QCG Platform telemetry backend.
     """
-    def __init__(self, endpoint_url="https://bhiv-qcg.onrender.com/qcg/telemetry"):
+    def __init__(self, endpoint_url="https://qsutra.blackholeinfiverse.com/qcg/telemetry"):
         self.endpoint_url = endpoint_url
         self.timeout = 10
 

@@ -12,7 +12,7 @@ services:
         # Set this to the Render public URL after first deploy.
         # Example: https://insight-constitutional-runtime.onrender.com
       - key: PLATFORM_BASE_URL
-        value: "https://bhiv-qcg.onrender.com"
+        value: "https://qsutra.blackholeinfiverse.com"
       - key: QUANTUM_RUNTIME_URL
         value: "https://marine-quantum-runtime-final.onrender.com"
       - key: QUANTUM_RUNTIME_MODE
